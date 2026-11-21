@@ -6,7 +6,7 @@ Behavior:
 - X -> queue for direct X publisher (~/.hermes/state/x_publish_queue.json)
 
 Reads the most recent ~/.hermes/drafts/YYYY-MM-DD_week.json.
-Skips posts where "approved" is false.
+A post is scheduled only if approved is True, quality_passed is True, approved_by is 'travis', and approved_at is a non-empty timestamp. The explicit approval step is approve_drafts.py, run only on Travis's say-so.
 Prints a JSON summary to stdout (for Hermes cron context).
 
 Requires env:
@@ -393,6 +393,23 @@ def validate_instagram_post(text: str, media: list | None = None) -> list[str]:
     return reasons
 
 
+
+def is_post_schedulable(post: dict) -> bool:
+    """Return True only after explicit Travis approval of this post.
+
+    Required: approved is True, quality_passed is True, approved_by is
+    "travis", and approved_at is a non-empty timestamp string.
+    """
+    approved_at = post.get("approved_at")
+    return (
+        post.get("approved") is True
+        and post.get("quality_passed") is True
+        and post.get("approved_by") == "travis"
+        and isinstance(approved_at, str)
+        and bool(approved_at.strip())
+    )
+
+
 def main() -> int:
     api_key = env_or_file("POSTIZ_API_KEY")
     if not api_key:
@@ -416,7 +433,7 @@ def main() -> int:
     if not approval_valid(draft):
         print(json.dumps({"ok": False, "status": "awaiting_human_approval", "week": week}))
         return 1
-    approved = [p for p in posts if p.get("quality_passed", p.get("approved")) is True]
+    approved = [p for p in posts if is_post_schedulable(p)]
     skipped = len(posts) - len(approved)
     approved_non_x = [p for p in approved if p.get("platform") != "X"]
 
